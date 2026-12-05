@@ -1,5 +1,40 @@
 <?php
 session_start();
+
+// Lấy tên + ảnh đại diện mới nhất từ DB (bảng ho_so_ung_vien) để header luôn khớp với trang Hồ sơ cá nhân
+$hdr_name   = $_SESSION['fullname'] ?? ($_SESSION['username'] ?? '');
+$hdr_avatar = 'images/avartar.png';   // ảnh mặc định
+
+if (isset($_SESSION['username']) || isset($_SESSION['user_id'])) {
+    try {
+        require_once __DIR__ . '/../Trang_nguoi_dung/db_moi.php';
+        $pdo_hdr = get_pdo();
+
+        if (isset($_SESSION['user_id']) && ctype_digit((string)$_SESSION['user_id'])) {
+            $st = $pdo_hdr->prepare('SELECT h.full_name, h.avatar_path FROM ho_so_ung_vien h WHERE h.user_id = ?');
+            $st->execute([(int)$_SESSION['user_id']]);
+        } else {
+            $st = $pdo_hdr->prepare('SELECT h.full_name, h.avatar_path FROM ho_so_ung_vien h
+                                     JOIN tai_khoan t ON t.user_id = h.user_id WHERE t.username = ?');
+            $st->execute([$_SESSION['username']]);
+        }
+        $row = $st->fetch();
+        if ($row) {
+            if (!empty($row['full_name'])) {
+                $hdr_name = $row['full_name'];
+                $_SESSION['fullname'] = $row['full_name'];
+            }
+            // avatar_path lưu dạng "uploads/avatars/xxx.jpg" (tính từ thư mục Trang_nguoi_dung)
+            $rel = ltrim(str_replace('\\', '/', trim((string)$row['avatar_path'])), '/');
+            if ($rel !== '' && strpos($rel, '..') === false
+                && is_file(__DIR__ . '/../Trang_nguoi_dung/' . $rel)) {
+                $hdr_avatar = '../Trang_nguoi_dung/' . $rel;
+            }
+        }
+    } catch (Throwable $e) {
+        // lỗi DB thì giữ ảnh mặc định, không làm hỏng trang chủ
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="vi">
@@ -8,6 +43,22 @@ session_start();
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Việc Làm Tốt - Tìm việc làm nhanh, uy tín</title>
     <link rel="stylesheet" href="Trang_chu.css">
+    <link rel="stylesheet" href="Trang_chu_them.css">
+    <style>
+        /* Nút thông báo + tin nhắn trên thanh header */
+        .user-menu .icon-btn {
+            display: inline-flex !important; align-items: center; justify-content: center;
+            width: 44px !important; height: 44px !important; padding: 0 !important;
+            border-radius: 50% !important; background: #f1f5f9 !important; color: #1B435B !important;
+            border: 1px solid #e2e8f0 !important; box-shadow: none !important;
+            text-decoration: none; transition: .25s;
+        }
+        .user-menu .icon-btn:hover {
+            background: #1B435B !important; color: #fff !important; border-color: #1B435B !important;
+            transform: translateY(-2px); box-shadow: 0 8px 18px rgba(27, 67, 91, .28) !important;
+        }
+        .user-menu .icon-btn svg { display: block; }
+    </style>
 </head>
 <body>
 
@@ -53,16 +104,14 @@ session_start();
 
             <!-- Đã đăng nhập -->
             <div class="user-menu">
-                <a href="#" class="icon-btn"><img src="images/bell.png"></a>
-                <a href="#" class="icon-btn"><img src="images/messenger.png"></a>
+                <a href="#" class="icon-btn" title="Thông báo" aria-label="Thông báo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></a>
+                <a href="#" class="icon-btn" title="Tin nhắn" aria-label="Tin nhắn"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.7-.8L3 21l1.9-5.1A8.4 8.4 0 1 1 21 11.5z"/></svg></a>
 
                 <div class="profile-box">
-                    <?php if(isset($_SESSION['fullname'])): ?>
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <img src="images/avartar.png" class="avatar" style="width: 36px; height: 36px; border-radius: 50%;">
-                            <span style="color: #1B435B; font-weight: 600; font-size: 14px;"><?php echo htmlspecialchars($_SESSION['fullname']); ?></span>
-                        </div>
-                    <?php endif; ?>
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <img src="<?php echo htmlspecialchars($hdr_avatar); ?>" class="avatar" alt="" style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover;">
+                        <span style="color: #1B435B; font-weight: 600; font-size: 14px;"><?php echo htmlspecialchars($hdr_name); ?></span>
+                    </div>
                     <span class="arrow">▼</span>
                     <div class="dropdown-menu">
                         <a href="../Trang_nguoi_dung/hosocanhan.php">Hồ sơ cá nhân</a>
@@ -93,7 +142,7 @@ session_start();
                 <h1>Tìm việc làm <em>mơ ước</em><br>Xây dựng sự nghiệp vững chắc</h1>
                 <p class="hero-sub">Kết nối trực tiếp với các nhà tuyển dụng uy tín. Tạo CV, tìm việc và ứng tuyển chỉ trong vài phút.</p>
 
-                <form method="GET" action="/CNTTk47E-[nhóm số 5]/Nhom_5_CNTT47E/Trang_tim_kiem_viec_lam/index.php" class="search-box">
+                <form method="GET" action="../Trang_tim_kiem_viec_lam/index.php" class="search-box">
                     <input type="text" name="keyword" placeholder="Vị trí tuyển dụng, Tên công ty">
                     <div class="divider"></div>
                     <input type="text" name="location" placeholder="Địa điểm">
@@ -105,11 +154,11 @@ session_start();
 
                 <div class="hero-tags">
                     <span>Phổ biến:</span>
-                    <button type="button" onclick="selectCategory('IT')">IT</button>
-                    <button type="button" onclick="selectCategory('Marketing')">Marketing</button>
-                    <button type="button" onclick="selectCategory('Kế toán')">Kế toán</button>
-                    <button type="button" onclick="selectCategory('Kinh Doanh')">Kinh doanh</button>
-                    <button type="button" onclick="selectCategory('Thiết kế')">Thiết kế</button>
+                    <button type="button" onclick="selectCategory('Công nghệ thông tin')">IT</button>
+                    <button type="button" onclick="selectCategory('Marketing - Truyền thông')">Marketing</button>
+                    <button type="button" onclick="selectCategory('Kế toán - Tài chính')">Kế toán</button>
+                    <button type="button" onclick="selectCategory('Kinh doanh - Bán hàng')">Kinh doanh</button>
+                    <button type="button" onclick="selectCategory('Thiết kế - Sáng tạo')">Thiết kế</button>
                 </div>
 
                 <div class="hero-stats">
@@ -216,13 +265,15 @@ session_start();
 
                 <div id="menu-dropdown" class="menu-dropdown">
                     <div onclick="changeFilterType('salary', event)">Mức lương</div>
-                    <div onclick="changeFilterType('experience', event)">Kinh nghiệm</div>
                     <div onclick="changeFilterType('location', event)">Địa điểm</div>
                     <div onclick="changeFilterType('jobtype', event)">Loại công việc</div>
                 </div>
             </div>
 
             <div id="filter-options"></div>
+
+            <!-- Nhãn danh mục đang chọn (JS hiện khi bấm vào một danh mục) -->
+            <div id="active-category" class="active-cat" style="display:none"></div>
         </div>
 
         <div class="job-grid" id="job-list">
@@ -261,7 +312,7 @@ session_start();
             <div class="step">
                 <div class="step-num">2</div>
                 <h3>Tìm việc phù hợp</h3>
-                <p>Tìm kiếm và lọc theo mức lương, kinh nghiệm, địa điểm bạn mong muốn.</p>
+                <p>Tìm kiếm và lọc theo mức lương, loại công việc, địa điểm bạn mong muốn.</p>
             </div>
             <div class="step">
                 <div class="step-num">3</div>
@@ -375,48 +426,58 @@ let totalPages = 1;
 
 let currentFilterType = "salary";
 
+// Danh mục đang chọn (tên trong bảng danh_muc_nghe). Rỗng = tất cả
+let currentCategory = "";
+
 // ================= FILTER =================
 let filters = {
     salary: "",
-    experience: "",
     location: "",
     jobtype: ""
 };
 
+// Lương tính theo VND/tháng (cột salary_min, salary_max)
 const filterData = {
     salary: [
         { label: "Tất cả", value: "" },
-        { label: "Dưới 1000 USD", value: "0-1000" },
-        { label: "Từ 1000 - 2000 USD", value: "1000-2000" },
-        { label: "Từ 2000 - 3000 USD", value: "2000-3000" }
-    ],
-    experience: [
-        { label: "Tất cả", value: "" },
-        { label: "Không yêu cầu", value: "0" },
-        { label: "1 năm", value: "1" },
-        { label: "2+ năm", value: "2" }
+        { label: "Dưới 5 triệu", value: "0-5000000" },
+        { label: "5 - 10 triệu", value: "5000000-10000000" },
+        { label: "10 - 20 triệu", value: "10000000-20000000" },
+        { label: "Trên 20 triệu", value: "20000000-999999999" }
     ],
     location: [
         { label: "Tất cả", value: "" },
         { label: "Hà Nội", value: "Hà Nội" },
         { label: "Hồ Chí Minh", value: "Hồ Chí Minh" },
         { label: "Đà Nẵng", value: "Đà Nẵng" },
-        { label: "Quy Nhơn", value: "Quy Nhơn" }
+        { label: "Quy Nhơn", value: "Quy Nhơn" },
+        { label: "Nha Trang", value: "Nha Trang" },
+        { label: "Đà Lạt", value: "Đà Lạt" },
+        { label: "Cần Thơ", value: "Cần Thơ" },
+        { label: "Hải Phòng", value: "Hải Phòng" },
+        { label: "Huế", value: "Huế" },
+        { label: "Bình Dương", value: "Bình Dương" },
+        { label: "Buôn Ma Thuột", value: "Buôn Ma Thuột" },
+        { label: "Gia Nghĩa", value: "Gia Nghĩa" }
     ],
+    // Giá trị trùng với work_type_name trong bảng loai_hinh_lam_viec
     jobtype: [
         { label: "Tất cả", value: "" },
-        { label: "Full-time", value: "full" },
-        { label: "Part-time", value: "part" }
+        { label: "Toàn thời gian", value: "Toàn thời gian" },
+        { label: "Bán thời gian", value: "Bán thời gian" },
+        { label: "Thực tập", value: "Thực tập" },
+        { label: "Hợp đồng", value: "Hợp đồng" }
     ]
 };
 
 // ================= CATEGORY =================
+// Trùng với category_name trong bảng danh_muc_nghe
 let categories = [
-    "Kinh Doanh", "Ngân hàng", "IT", "Bất động sản", "Xây dựng",
-    "Marketing", "Nhân sự", "Thiết kế", "Logistics", "Du lịch",
-    "Giáo dục", "Y tế", "Kế toán", "Luật", "Bán lẻ",
-    "Xuất nhập khẩu", "Sản xuất", "QA/QC", "Game", "AI",
-    "Data", "DevOps", "Tester", "Support", "Freelancer"
+    "Công nghệ thông tin", "Marketing - Truyền thông", "Kinh doanh - Bán hàng",
+    "Kế toán - Tài chính", "Nhân sự - Hành chính", "Thiết kế - Sáng tạo",
+    "Giáo dục - Đào tạo", "Du lịch - Nhà hàng - Khách sạn", "Vận tải - Logistics",
+    "Kỹ thuật - Sản xuất", "Y tế - Dược phẩm", "Xây dựng - Kiến trúc",
+    "Nông nghiệp - Môi trường", "Thương mại điện tử", "Chăm sóc khách hàng"
 ];
 
 const catColors = [
@@ -428,11 +489,11 @@ let categoryPage = 1;
 let categoryPerPage = 6;
 
 const categoryIcons = {
-    "Kinh Doanh": "💼", "Ngân hàng": "🏦", "IT": "💻", "Bất động sản": "🏠", "Xây dựng": "🏗️",
-    "Marketing": "📣", "Nhân sự": "👥", "Thiết kế": "🎨", "Logistics": "🚚", "Du lịch": "✈️",
-    "Giáo dục": "🎓", "Y tế": "🩺", "Kế toán": "🧮", "Luật": "⚖️", "Bán lẻ": "🛍️",
-    "Xuất nhập khẩu": "🚢", "Sản xuất": "🏭", "QA/QC": "✅", "Game": "🎮", "AI": "🤖",
-    "Data": "📊", "DevOps": "⚙️", "Tester": "🐞", "Support": "🎧", "Freelancer": "🧑‍💻"
+    "Công nghệ thông tin": "💻", "Marketing - Truyền thông": "📣", "Kinh doanh - Bán hàng": "💼",
+    "Kế toán - Tài chính": "🧮", "Nhân sự - Hành chính": "👥", "Thiết kế - Sáng tạo": "🎨",
+    "Giáo dục - Đào tạo": "🎓", "Du lịch - Nhà hàng - Khách sạn": "✈️", "Vận tải - Logistics": "🚚",
+    "Kỹ thuật - Sản xuất": "🏭", "Y tế - Dược phẩm": "🩺", "Xây dựng - Kiến trúc": "🏗️",
+    "Nông nghiệp - Môi trường": "🌱", "Thương mại điện tử": "🛒", "Chăm sóc khách hàng": "🎧"
 };
 
 // ================= LOAD JOB =================
@@ -445,7 +506,9 @@ function loadJobs(page) {
     let url = `load_jobs.php?page=${page}`
         + `&keyword=${encodeURIComponent(keyword)}`
         + `&location=${encodeURIComponent(finalLocation)}`
-        + `&salary=${filters.salary}&experience=${filters.experience}&jobtype=${filters.jobtype}`;
+        + `&category=${encodeURIComponent(currentCategory)}`
+        + `&salary=${encodeURIComponent(filters.salary)}`
+        + `&jobtype=${encodeURIComponent(filters.jobtype)}`;
 
     fetch(url)
         .then(res => res.text())
@@ -496,13 +559,12 @@ function resetFilters() {
 
 const filterNames = {
     salary: "Mức lương",
-    experience: "Kinh nghiệm",
     location: "Địa điểm",
     jobtype: "Loại công việc"
 };
 
 function markMenuItem(type) {
-    const order = ["salary", "experience", "location", "jobtype"];
+    const order = ["salary", "location", "jobtype"];
     document.querySelectorAll("#menu-dropdown div").forEach((el, i) => {
         el.classList.toggle("active", order[i] === type);
     });
@@ -597,9 +659,29 @@ function prevCategory() {
     }
 }
 
-// click category / từ khoá phổ biến → lọc việc làm và cuộn xuống danh sách
+// Hiện / ẩn nhãn "Danh mục: ..." cạnh bộ lọc
+function showActiveCategory() {
+    const box = document.getElementById("active-category");
+    if (currentCategory === "") {
+        box.style.display = "none";
+        box.innerHTML = "";
+        return;
+    }
+    box.style.display = "inline-flex";
+    box.innerHTML = `Danh mục: ${currentCategory} <button type="button" onclick="clearCategory()" aria-label="Bỏ danh mục">✕</button>`;
+}
+
+function clearCategory() {
+    currentCategory = "";
+    showActiveCategory();
+    loadJobs(1);
+}
+
+// click danh mục / từ khoá phổ biến → lọc việc làm theo danh mục (bảng danh_muc_nghe) và cuộn xuống danh sách
 function selectCategory(category) {
-    document.querySelector("input[name='keyword']").value = category;
+    currentCategory = category;
+    document.querySelector("input[name='keyword']").value = "";
+    showActiveCategory();
     loadJobs(1);
     document.getElementById("jobs").scrollIntoView({ behavior: "smooth" });
 }

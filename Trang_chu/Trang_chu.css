@@ -1083,3 +1083,45 @@ img { max-width: 100%; }
     .partner-logos { grid-template-columns: repeat(2, 1fr); }
     .footer-content { grid-template-columns: 1fr; }
 }
+
+/* ================= CHỮ CÁI ĐẦU KHI CÔNG TY CHƯA CÓ LOGO ================= */
+.logo-letter {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 26px;
+    font-weight: 800;
+    color: #fff;
+    background: linear-gradient(135deg, var(--navy), var(--teal));
+}
+
+/* ================= THẺ "NGÀNH ĐANG LỌC" ================= */
+#active-category:empty { display: none; }
+.cat-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 16px;
+    border: 1px solid #fed7aa;
+    border-radius: 999px;
+    background: #fff7ed;
+    color: #c2410c;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: .2s;
+}
+.cat-chip b { font-size: 17px; line-height: 1; }
+.cat-chip:hover { background: #fee2e2; border-color: #fecaca; color: #b91c1c; }
+.active-cat{
+    align-items:center;gap:8px;margin-top:12px;padding:6px 8px 6px 14px;
+    background:#e0f2fe;color:#1B435B;border-radius:999px;
+    font-size:14px;font-weight:600;
+}
+.active-cat button{
+    border:0;background:#1B435B;color:#fff;width:22px;height:22px;
+    border-radius:50%;cursor:pointer;font-size:12px;line-height:1;
+}
+.active-cat button:hover{background:#0f2a3a}
