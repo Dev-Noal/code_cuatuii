@@ -1,21 +1,3 @@
-<?php
-// --- 1. KẾT NỐI DATABASE ---
-$host = "localhost";
-$user = "root";
-$pass = "";
-$db   = "job_search";
-
-try {
-    $conn = new PDO("mysql:host=$host;dbname=$db;charset=utf8mb4", $user, $pass);
-    $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-} catch(PDOException $e) {
-    die("Lỗi kết nối: " . $e->getMessage());
-}
-
-// --- 2. XỬ LÝ HIGHLIGHT MENU ---
-$current_page = basename($_SERVER['PHP_SELF']);
-?>
-
 <!DOCTYPE html>
 <html lang="vi">
 <head>

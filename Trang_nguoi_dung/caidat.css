@@ -1,0 +1,175 @@
+/* =====================================================
+   TRANG CÀI ĐẶT TÀI KHOẢN - dùng chung phong cách với hosocanhan.css
+   (nạp SAU hosocanhan.css; chỉ chứa phần riêng của trang này)
+   ===================================================== */
+
+html { scroll-behavior: smooth; }
+.hs-box[id] { scroll-margin-top: 90px; }
+
+.cd-top .hs-id h1 { font-size: 26px; }
+
+/* ---------- Form ---------- */
+.cd-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.cd-field { margin-bottom: 16px; }
+.cd-field > label { display: block; font-size: 14px; font-weight: 700; color: var(--navy); margin-bottom: 7px; }
+.cd-field .req { color: #ef4444; }
+.cd-field input[type="text"],
+.cd-field input[type="email"],
+.cd-field input[type="password"],
+.cd-field input[type="date"],
+.cd-field select {
+    width: 100%;
+    padding: 12px 16px;
+    border: 1.5px solid var(--border);
+    border-radius: 14px;
+    background: #f8fafc;
+    font-size: 15px;
+    color: var(--text);
+    outline: none;
+    transition: .2s;
+    font-family: inherit;
+}
+.cd-field input:focus, .cd-field select:focus {
+    border-color: var(--teal);
+    background: #fff;
+    box-shadow: 0 0 0 4px rgba(20, 184, 166, .15);
+}
+.cd-field input:disabled { background: #eef2f6; color: #94a3b8; cursor: not-allowed; }
+.cd-field.bad input, .cd-field.bad select { border-color: #ef4444; background: #fef2f2; }
+.cd-field small { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
+
+.cd-foot { display: flex; justify-content: flex-end; gap: 12px; margin-top: 6px; }
+
+/* ô mật khẩu + nút con mắt */
+.cd-pw { position: relative; }
+.cd-pw input { padding-right: 48px !important; }
+.cd-eye {
+    position: absolute;
+    top: 50%; right: 8px;
+    transform: translateY(-50%);
+    width: 34px; height: 34px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    font-size: 16px;
+    cursor: pointer;
+    opacity: .55;
+    transition: .2s;
+}
+.cd-eye:hover, .cd-eye.on { opacity: 1; background: #e0f2fe; }
+
+/* thanh đo độ mạnh mật khẩu */
+.cd-meter { height: 6px; margin-top: 10px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+.cd-meter i { display: block; height: 100%; width: 0; border-radius: 999px; background: #ef4444; transition: width .3s, background .3s; }
+.cd-meter[data-s="1"] i { width: 25%; background: #ef4444; }
+.cd-meter[data-s="2"] i { width: 50%; background: #f59e0b; }
+.cd-meter[data-s="3"] i { width: 75%; background: #84cc16; }
+.cd-meter[data-s="4"] i { width: 100%; background: #22c55e; }
+
+/* ---------- Thông báo ---------- */
+.cd-noti { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
+.cd-noti-item {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px;
+    border: 1px solid #eef2f6;
+    border-radius: 16px;
+    background: #f8fafc;
+    cursor: pointer;
+    transition: .2s;
+}
+.cd-noti-item:hover { border-color: #99f6e4; background: #f0fdfa; }
+.cd-noti-ico {
+    flex: none;
+    width: 44px; height: 44px;
+    border-radius: 14px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 21px;
+    background: linear-gradient(135deg, #ecfdf5, #ccfbf1);
+}
+.cd-noti-txt { flex: 1; min-width: 0; }
+.cd-noti-txt b { display: block; font-size: 15px; color: var(--navy); }
+.cd-noti-txt small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+
+.cd-switch { position: relative; flex: none; width: 48px; height: 26px; }
+.cd-switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 2; }
+.cd-slider { position: absolute; inset: 0; border-radius: 999px; background: #cbd5e1; transition: .3s; }
+.cd-slider::before {
+    content: "";
+    position: absolute;
+    left: 3px; top: 3px;
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, .25);
+    transition: .3s;
+}
+.cd-switch input:checked + .cd-slider { background: linear-gradient(135deg, var(--teal), #0d9488); }
+.cd-switch input:checked + .cd-slider::before { transform: translateX(22px); }
+.cd-switch input:focus-visible + .cd-slider { box-shadow: 0 0 0 4px rgba(20, 184, 166, .25); }
+
+/* ---------- Vùng nguy hiểm ---------- */
+.cd-danger { border-color: #fecaca; background: linear-gradient(180deg, #fffafa, #fff 140px); }
+.cd-danger h2 i { background: linear-gradient(135deg, #fee2e2, #fecaca); }
+.cd-warn {
+    margin-bottom: 18px;
+    padding: 14px 18px;
+    border-radius: 14px;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #991b1b;
+    font-size: 14px;
+    line-height: 1.7;
+}
+.cd-warn b { display: block; }
+.cd-btn-danger { color: #dc2626; background: #fff; border-color: #fecaca; }
+.cd-btn-danger:hover { background: #fef2f2; border-color: #ef4444; }
+.cd-btn-danger.solid { color: #fff; background: linear-gradient(135deg, #dc2626, #ef4444); border-color: transparent; box-shadow: 0 8px 18px rgba(220, 38, 38, .35); }
+.cd-btn-danger.solid:hover { transform: translateY(-2px); box-shadow: 0 12px 24px rgba(220, 38, 38, .45); }
+.cd-delete-form { margin-top: 20px; padding-top: 20px; border-top: 1px dashed #fecaca; }
+.cd-delete-form[hidden] { display: none; }
+
+/* ---------- Cột phải ---------- */
+.cd-sum-row { display: flex; justify-content: space-between; gap: 10px; padding: 11px 0; border-bottom: 1px dashed var(--border); font-size: 14px; }
+.cd-sum-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.cd-sum-row span { color: var(--muted); font-weight: 600; }
+.cd-sum-row b { color: var(--navy); }
+
+.cd-jump a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 14px;
+    margin-bottom: 4px;
+    border-radius: 12px;
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    transition: .2s;
+}
+.cd-jump a span { width: 24px; text-align: center; font-size: 17px; }
+.cd-jump a:hover { background: #f0fdfa; color: #0f766e; }
+.cd-jump a.warn:hover { background: #fef2f2; color: #b91c1c; }
+
+/* khối mẹo (dùng lại kiểu của trang CV nếu chưa nạp cv.css) */
+.cv-tips ul { list-style: none; display: flex; flex-direction: column; gap: 12px; }
+.cv-tips li { display: flex; gap: 10px; font-size: 14px; line-height: 1.6; color: #475569; }
+.cv-tips li span {
+    flex: none;
+    width: 22px; height: 22px;
+    margin-top: 1px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: #dcfce7; color: #15803d;
+    font-size: 12px; font-weight: 800;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+    .cd-row { grid-template-columns: 1fr; gap: 0; }
+    .cd-foot { flex-direction: column-reverse; }
+    .cd-foot .hs-btn { width: 100%; }
+    .cd-noti-item { padding: 12px; gap: 10px; }
+}

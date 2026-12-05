@@ -1,0 +1,261 @@
+/* =====================================================
+   TRANG VIỆC LÀM ĐÃ ỨNG TUYỂN - dùng chung phong cách với hosocanhan.css
+   (nạp SAU hosocanhan.css; chỉ chứa phần riêng của trang này)
+   ===================================================== */
+
+/* ---------- Thẻ tiêu đề ---------- */
+.ut-top-ico {
+    flex: none;
+    width: 84px;
+    height: 84px;
+    border-radius: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 40px;
+    background: linear-gradient(135deg, var(--orange), #ffb347);
+    box-shadow: 0 10px 24px rgba(247, 147, 30, .32);
+}
+.ut-top .hs-id h1 { font-size: 26px; }
+.ut-top .hs-sub { margin-bottom: 12px; word-break: normal; }
+
+.ut-count { cursor: default; color: var(--muted); }
+.ut-count:hover { text-decoration: none; }
+
+/* ---------- Tab trạng thái ---------- */
+.ut-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.ut-tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 16px;
+    border: 1.5px solid var(--border);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    transition: .2s;
+}
+.ut-tabs button b {
+    min-width: 22px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: var(--navy);
+    font-size: 12px;
+    text-align: center;
+}
+.ut-tabs button:hover { border-color: var(--teal); color: #0f766e; }
+.ut-tabs button.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.ut-tabs button.on b { background: rgba(255, 255, 255, .22); color: #fff; }
+
+/* ---------- Tìm kiếm + sắp xếp ---------- */
+.ut-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+.ut-search {
+    flex: 1;
+    min-width: 200px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px;
+    border: 1.5px solid var(--border);
+    border-radius: 999px;
+    background: #f8fafc;
+    transition: .2s;
+}
+.ut-search:focus-within { border-color: var(--teal); background: #fff; box-shadow: 0 0 0 4px rgba(20, 184, 166, .15); }
+.ut-search input { flex: 1; border: 0; outline: 0; background: transparent; padding: 11px 0; font-size: 14px; font-family: inherit; color: var(--text); }
+.ut-toolbar select {
+    padding: 10px 14px;
+    border: 1.5px solid var(--border);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    outline: none;
+}
+.ut-toolbar select:focus { border-color: var(--teal); }
+.ut-noresult { text-align: center; padding: 20px 0 6px; }
+
+/* ---------- Thẻ đơn ứng tuyển ---------- */
+.ut-list { display: flex; flex-direction: column; gap: 16px; }
+
+.ut-card {
+    position: relative;
+    padding: 20px 22px 16px 26px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: #fff;
+    overflow: hidden;
+    transition: .25s;
+}
+/* vạch màu bên trái theo trạng thái */
+.ut-card::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 6px;
+    background: #cbd5e1;
+}
+.ut-card.st-pending::before   { background: #f59e0b; }
+.ut-card.st-viewed::before    { background: #38bdf8; }
+.ut-card.st-interview::before { background: #8b5cf6; }
+.ut-card.st-accepted::before  { background: #22c55e; }
+.ut-card.st-rejected::before  { background: #ef4444; }
+.ut-card.st-withdrawn::before { background: #94a3b8; }
+.ut-card:hover { border-color: #99f6e4; box-shadow: var(--shadow); transform: translateY(-2px); }
+
+.ut-main { display: flex; align-items: flex-start; gap: 16px; }
+
+.ut-logo {
+    flex: none;
+    width: 62px; height: 62px;
+    border-radius: 16px;
+    overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, var(--navy), var(--teal));
+    border: 1px solid var(--border);
+}
+.ut-logo img { width: 100%; height: 100%; object-fit: contain; background: #fff; padding: 4px; }
+.ut-logo span { font-size: 26px; font-weight: 800; color: #fff; }
+
+.ut-info { flex: 1; min-width: 0; }
+.ut-title {
+    display: block;
+    font-size: 17px;
+    font-weight: 800;
+    line-height: 1.4;
+    color: var(--navy);
+    text-decoration: none;
+    word-break: break-word;
+}
+.ut-title:hover { color: var(--teal); }
+.ut-company { margin: 2px 0 10px; font-size: 14px; font-weight: 600; color: var(--muted); }
+
+.ut-meta { display: flex; flex-wrap: wrap; gap: 8px; }
+.ut-meta span {
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 600;
+}
+.ut-meta .money { background: #ecfdf5; color: #047857; }
+
+.ut-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; text-align: right; }
+.ut-date { font-size: 12px; color: var(--muted); font-weight: 600; }
+
+/* khung mô tả trạng thái */
+.ut-note {
+    margin-top: 14px;
+    padding: 11px 16px;
+    border-radius: 12px;
+    background: #f8fafc;
+    font-size: 13px;
+    line-height: 1.6;
+    color: #475569;
+}
+.ut-note.st-pending   { background: #fffbeb; color: #92400e; }
+.ut-note.st-viewed    { background: #f0f9ff; color: #075985; }
+.ut-note.st-interview { background: #f5f3ff; color: #5b21b6; }
+.ut-note.st-accepted  { background: #f0fdf4; color: #166534; }
+.ut-note.st-rejected  { background: #fef2f2; color: #991b1b; }
+.ut-note.st-withdrawn { background: #f1f5f9; color: #64748b; }
+.ut-employer { margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(0, 0, 0, .12); font-style: italic; }
+
+/* chân thẻ */
+.ut-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--border);
+}
+.ut-foot-info { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); }
+.ut-foot-info b { color: var(--navy); }
+.ut-closed { color: #b91c1c; font-weight: 700; }
+
+.ut-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.ut-btns form { margin: 0; }
+.ut-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 14px;
+    border: 1.5px solid transparent;
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    transition: .2s;
+    white-space: nowrap;
+}
+.ut-btn.view { background: var(--navy); color: #fff; }
+.ut-btn.view:hover { background: var(--navy-800); }
+.ut-btn.cv   { background: #f0fdfa; color: #0f766e; border-color: #99f6e4; }
+.ut-btn.cv:hover { background: #ccfbf1; }
+.ut-btn.hist { background: #f8fafc; color: #475569; border-color: var(--border); }
+.ut-btn.hist:hover, .ut-btn.hist.open { background: #f1f5f9; color: var(--navy); border-color: #cbd5e1; }
+.ut-btn.del  { background: #fef2f2; color: #dc2626; border-color: #fecaca; }
+.ut-btn.del:hover { background: #fee2e2; }
+
+/* lịch sử trạng thái */
+.ut-hist { margin-top: 16px; padding: 18px 20px; border-radius: 16px; background: #f8fafc; border: 1px solid #eef2f6; }
+.ut-hist[hidden] { display: none; }
+.ut-hist-t { margin-bottom: 14px; font-size: 13px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+.ut-hist .hs-tl-item h3 { font-size: 15px; }
+
+/* ---------- Trạng thái trống ---------- */
+.ut-empty { text-align: center; padding: 34px 16px 14px; }
+.ut-empty-ico { font-size: 56px; margin-bottom: 8px; }
+.ut-empty h3 { font-size: 19px; font-weight: 800; color: var(--navy); margin-bottom: 4px; }
+.ut-empty p { font-size: 14px; color: var(--muted); margin-bottom: 20px; }
+
+/* ---------- Cột phải: thanh theo trạng thái ---------- */
+.ut-bar { margin-bottom: 14px; }
+.ut-bar:last-child { margin-bottom: 0; }
+.ut-bar-top { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; color: #475569; margin-bottom: 6px; }
+.ut-bar-top b { color: var(--navy); }
+.ut-bar-track { height: 8px; border-radius: 999px; background: #eef2f6; overflow: hidden; }
+.ut-bar-track i { display: block; height: 100%; border-radius: 999px; background: #cbd5e1; transition: width .6s; }
+.ut-bar.st-pending   i { background: #f59e0b; }
+.ut-bar.st-viewed    i { background: #38bdf8; }
+.ut-bar.st-interview i { background: #8b5cf6; }
+.ut-bar.st-accepted  i { background: #22c55e; }
+.ut-bar.st-rejected  i { background: #ef4444; }
+.ut-bar.st-withdrawn i { background: #94a3b8; }
+
+/* dùng lại khối mẹo của trang CV (.cv-tips) nếu không nạp cv.css */
+.cv-tips ul { list-style: none; display: flex; flex-direction: column; gap: 12px; }
+.cv-tips li { display: flex; gap: 10px; font-size: 14px; line-height: 1.6; color: #475569; }
+.cv-tips li span {
+    flex: none;
+    width: 22px; height: 22px;
+    margin-top: 1px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: #dcfce7; color: #15803d;
+    font-size: 12px; font-weight: 800;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+    .ut-top-ico { width: 64px; height: 64px; font-size: 30px; border-radius: 18px; }
+    .ut-main { flex-wrap: wrap; }
+    .ut-side { flex-direction: row; align-items: center; justify-content: space-between; width: 100%; text-align: left; }
+    .ut-card { padding: 18px 16px 14px 20px; }
+    .ut-toolbar { flex-direction: column; align-items: stretch; }
+    .ut-btns { width: 100%; }
+}
