@@ -1,62 +1,45 @@
 <?php
+session_start();
 include "db.php";
 
-if(isset($_POST['login'])){
+if (isset($_POST['login'])) {
 
-    $username = $_POST['username'];
+    $username = trim($_POST['username']);
     $password = $_POST['password'];
 
-    $sql = "SELECT * FROM nguoi_dung
-            WHERE user_name ='$user_name'
-            AND password='$password'";
+    // Tìm tài khoản trong bảng tai_khoan
+    $sql = "SELECT * FROM tai_khoan WHERE username = ?";
+    $stmt = $conn->prepare($sql);
+    $stmt->bind_param("s", $username);
+    $stmt->execute();
 
-    $result = mysqli_query($conn, $sql);
+    $result = $stmt->get_result();
+    $user = $result->fetch_assoc();
 
-    if(mysqli_num_rows($result) > 0){
+    if ($user && password_verify($password, $user['password_hash'])) {
 
-        echo "<script>
+        if ($user['account_status'] == 'active') {
+
+            // Lưu thông tin đăng nhập
+            session_regenerate_id(true);
+
+            $_SESSION['user_id'] = $user['user_id'];
+            $_SESSION['username'] = $user['username'];
+            $_SESSION['user_type'] = $user['role'];
+
+            echo "<script>
                 alert('Đăng nhập thành công');
-              </script>";
+                window.location.href = '../Trang_chu/Trang_chu.php';
+            </script>";
+
+        } else {
+            echo "<script>alert('Tài khoản không hoạt động');</script>";
+        }
 
     } else {
-
-        echo "<script>
-                alert('Sai tài khoản hoặc mật khẩu');
-              </script>";
+        echo "<script>alert('Sai tài khoản hoặc mật khẩu');</script>";
     }
+
+    $stmt->close();
 }
 ?>
-
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Đăng nhập</title>
-    <link rel="stylesheet" href="style.css">
-</head>
-<body>
-
-<div class="box">
-    <h2>Đăng Nhập</h2>
-
-    <form method="POST">
-
-        <input type="text"
-        name="username"
-        placeholder="Tên đăng nhập"
-        required>
-
-        <input type="password"
-        name="password"
-        placeholder="Mật khẩu"
-        required>
-
-        <button type="submit"
-        name="login">
-            Đăng Nhập
-        </button>
-
-    </form>
-</div>
-
-</body>
-</html>

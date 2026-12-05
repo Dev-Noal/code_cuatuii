@@ -1,76 +1,88 @@
+
 <?php
 session_start();
-include 'db.php'; 
+include 'db.php';
 
 $message = "";
 
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    $username = isset($_POST['username']) ? trim($_POST['username']) : '';
-    $password = isset($_POST['password']) ? trim($_POST['password']) : '';
+
+    $username = trim($_POST['username'] ?? '');
+    $password = $_POST['password'] ?? '';
 
     if (empty($username) || empty($password)) {
+
         $message = "<div class='alert error'>❌ Vui lòng điền đầy đủ thông tin!</div>";
+
     } else {
-        // ========== KIỂM TRA NGƯỜI DÙNG ==========
-        $stmt = $conn->prepare("SELECT * FROM nguoi_dung WHERE user_name = ?");
+
+        // Tìm tài khoản trong database mới
+        $stmt = $conn->prepare(
+            "SELECT * FROM tai_khoan WHERE username = ? LIMIT 1"
+        );
+
         $stmt->bind_param("s", $username);
         $stmt->execute();
+
         $result = $stmt->get_result();
 
         if ($result->num_rows === 0) {
 
-            // ========== KHÔNG TÌM THẤY → KIỂM TRA NHÀ TUYỂN DỤNG ==========
-            $stmt2 = $conn->prepare("SELECT * FROM nha_tuyen_dung WHERE username = ?");
-            $stmt2->bind_param("s", $username);
-            $stmt2->execute();
-            $result2 = $stmt2->get_result();
-
-            if ($result2->num_rows === 0) {
-                // Không tìm thấy ở cả 2 bảng
-                $message = "<div class='alert error'>❌ Tên đăng nhập không tồn tại!</div>";
-            } else {
-                // Tìm thấy nhà tuyển dụng → kiểm tra mật khẩu
-                $employer = $result2->fetch_assoc();
-                if ($password === $employer['password']) {
-                    // Đăng nhập nhà tuyển dụng thành công
-                    $_SESSION['employer_id'] = $employer['employer_id'];
-                    $_SESSION['username']    = $employer['username'];
-                    $_SESSION['fullname']    = $employer['company_name'];
-                    $message = "<div class='alert success'>✔️ Đăng nhập thành công! Chào " . $employer['company_name'] . "</div>";
-                    echo "<script> setTimeout(function() { window.location.href='../index.php'; },1500); </script>";
-                    exit();
-                } else {
-                    $message = "<div class='alert error'>❌ Mật khẩu không chính xác!</div>";
-                }
-            }
-            $stmt2->close();
+            $message = "<div class='alert error'>❌ Tên đăng nhập không tồn tại!</div>";
 
         } else {
-            // ========== TÌM THẤY NGƯỜI DÙNG → KIỂM TRA MẬT KHẨU ==========
+
             $user = $result->fetch_assoc();
-            
-            $check = false;
-            if (str_starts_with($user['password'], '$2y$')) {
-                $check = password_verify($password, $user['password']);
-            } else {
-                $check = ($password === $user['password']);
-            }
-            
-            if ($check) {
-                $_SESSION['user_id']  = $user['user_id'];
-                $_SESSION['username'] = $user['user_name'];
-                $_SESSION['fullname'] = $user['fullname'];
-                $message = "<div class='alert success'>✔️ Đăng nhập thành công! Chào " . $user['fullname'] . "</div>";
-                echo "<script>setTimeout(function(){ window.location.href='../Trang_chu/Trang_chu.php'; }, 1500);</script>";
-                exit();
-            } else {
+
+            // Kiểm tra mật khẩu đã mã hóa
+            if (!password_verify($password, $user['password_hash'])) {
+
                 $message = "<div class='alert error'>❌ Mật khẩu không chính xác!</div>";
+
+            } elseif ($user['account_status'] !== 'active') {
+
+                $message = "<div class='alert error'>❌ Tài khoản của bạn hiện không hoạt động!</div>";
+
+            } else {
+
+                // Đăng nhập thành công
+                $_SESSION['user_id'] = $user['user_id'];
+                $_SESSION['username'] = $user['username'];
+                $_SESSION['fullname'] = $user['username'];
+                $_SESSION['user_type'] = $user['role'];
+
+                $role = strtolower(trim($user['role']));
+
+                if ($role === 'admin') {
+
+                    echo "<script>
+                        window.location.href='../Trang_admin/db_connect.php';
+                    </script>";
+
+                } elseif ($role === 'employer') {
+
+                    $_SESSION['employer_id'] = $user['user_id'];
+
+                    echo "<script>
+                        window.location.href='../Trang_nha_tuyen_dung/index.php';
+                    </script>";
+
+                } else {
+
+                    echo "<script>
+                        window.location.href='../Trang_chu/Trang_chu.php';
+                    </script>";
+                }
+
+                exit();
             }
         }
+
         $stmt->close();
     }
 }
 ?>
+
 
 <!DOCTYPE html>
 <html lang="vi">
