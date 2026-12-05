@@ -2,89 +2,130 @@
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
+include 'connect.php';   // kết nối PDO + các hàm dùng chung (h, salary_text, text_to_html...)
 
-include "../sign_in/db.php";
+$job_id     = (int)($_GET['id'] ?? 0);
+$job        = null;
+$error_msg  = '';
+$similar    = [];
+$already_applied = false;
+$profile    = null;       // hồ sơ ứng viên đang đăng nhập (bảng ho_so_ung_vien)
+$user_email = '';
+$is_logged  = isset($_SESSION['user_id']);
 
-/* ================= LẤY JOB THEO ID ================= */
-$job_id = isset($_GET['id']) ? mysqli_real_escape_string($conn, $_GET['id']) : '';
+try {
+    $pdo = get_pdo();
 
-// Nếu không có ID, lấy job_id đầu tiên
-if (empty($job_id)) {
-    $first_sql = "SELECT job_id FROM Cong_viec LIMIT 1";
-    $first_result = $conn->query($first_sql);
-    if ($first_result && $first_result->num_rows > 0) {
-        $first_row = $first_result->fetch_assoc();
-        $job_id = $first_row['job_id'];
-    } else {
-        echo "❌ Không có công việc nào trong database!";
-        echo "<br><a href='../Trang_tim_kiem_viec_lam/index.php'>Quay lại trang tìm kiếm</a>";
-        exit();
+    // Không có ID thì lấy tin đang tuyển đầu tiên
+    if ($job_id <= 0) {
+        $job_id = (int)$pdo->query("SELECT job_id FROM cong_viec WHERE job_status = 'published' ORDER BY job_id LIMIT 1")->fetchColumn();
     }
+
+    /* ================= CHI TIẾT VIỆC LÀM ================= */
+    $stmt = $pdo->prepare("
+        SELECT j.*, dm.category_name, lh.work_type_name,
+               n.company_name, n.company_address, n.company_phone, n.company_email,
+               n.company_description, n.logo_path, n.website_url
+        FROM cong_viec j
+        JOIN nha_tuyen_dung n      ON n.employer_id   = j.employer_id
+        JOIN danh_muc_nghe dm      ON dm.category_id  = j.category_id
+        JOIN loai_hinh_lam_viec lh ON lh.work_type_id = j.work_type_id
+        WHERE j.job_id = :id");
+    $stmt->execute([':id' => $job_id]);
+    $job = $stmt->fetch();
+
+    // tin nháp / bị ẩn thì coi như không tồn tại
+    if ($job && !in_array($job['job_status'], ['published', 'closed', 'expired'], true)) {
+        $job = null;
+    }
+
+    if ($job) {
+        /* ================= ỨNG VIÊN ĐANG ĐĂNG NHẬP ================= */
+        if ($is_logged) {
+            $uid = (int)$_SESSION['user_id'];
+
+            $s = $pdo->prepare("SELECT email FROM tai_khoan WHERE user_id = :u");
+            $s->execute([':u' => $uid]);
+            $user_email = (string)$s->fetchColumn();
+
+            $s = $pdo->prepare("SELECT candidate_id, full_name, phone, avatar_path FROM ho_so_ung_vien WHERE user_id = :u");
+            $s->execute([':u' => $uid]);
+            $profile = $s->fetch() ?: null;
+
+            // đã ứng tuyển tin này chưa?
+            if ($profile) {
+                $s = $pdo->prepare("SELECT 1 FROM ung_tuyen u JOIN cv ON cv.cv_id = u.cv_id
+                                    WHERE u.job_id = :j AND cv.candidate_id = :c LIMIT 1");
+                $s->execute([':j' => $job_id, ':c' => $profile['candidate_id']]);
+                $already_applied = (bool)$s->fetchColumn();
+            }
+        }
+
+        /* ================= GHI LƯỢT XEM ================= */
+        try {
+            $s = $pdo->prepare("INSERT INTO luot_xem_cong_viec (job_id, viewer_user_id) VALUES (:j, :u)");
+            $s->execute([':j' => $job_id, ':u' => $is_logged ? (int)$_SESSION['user_id'] : null]);
+        } catch (Throwable $e) { /* không quan trọng, bỏ qua */ }
+
+        /* ================= VIỆC LÀM TƯƠNG TỰ =================
+           Ưu tiên cùng ngành, rồi cùng địa điểm, rồi mức lương gần nhau */
+        $s = $pdo->prepare("
+            SELECT j.job_id, j.title, j.salary_min, j.salary_max, j.salary_currency, j.work_location,
+                   n.company_name, n.logo_path
+            FROM cong_viec j
+            JOIN nha_tuyen_dung n ON n.employer_id = j.employer_id
+            WHERE j.job_status = 'published'
+              AND (j.deadline IS NULL OR j.deadline >= CURDATE())
+              AND j.job_id <> :id
+            ORDER BY (j.category_id = :cat) DESC,
+                     (j.work_location = :loc) DESC,
+                     ABS(COALESCE(j.salary_min, 0) - :sal) ASC,
+                     j.job_id DESC
+            LIMIT 6");
+        $s->execute([
+            ':id'  => $job_id,
+            ':cat' => $job['category_id'],
+            ':loc' => (string)$job['work_location'],
+            ':sal' => (float)($job['salary_min'] ?? 0),
+        ]);
+        $similar = $s->fetchAll();
+    }
+} catch (Throwable $e) {
+    $error_msg = DEBUG ? 'Lỗi: ' . $e->getMessage() : 'Không tải được dữ liệu.';
 }
 
-$sql = "SELECT c.*, n.company_name, n.phone, n.company_desscription, n.logo
-        FROM Cong_viec c 
-        LEFT JOIN Nha_tuyen_dung n ON c.employer_id = n.employer_id 
-        WHERE c.job_id = '$job_id'";
-
-$result = $conn->query($sql);
-
-if ($result->num_rows == 0) {
-    echo "❌ Không tìm thấy công việc với ID: " . htmlspecialchars($job_id);
-    echo "<br><a href='../Trang_tim_kiem_viec_lam/index.php'>Quay lại trang tìm kiếm</a>";
+/* ================= KHÔNG TÌM THẤY / LỖI ================= */
+if (!$job) {
+    ?><!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8"><title>Không tìm thấy việc làm</title>
+    <link rel="stylesheet" href="Chi_tiet_viec_lam.css"></head><body>
+    <div style="max-width:560px;margin:90px auto;padding:40px;text-align:center;background:#fff;border:1px solid #e2e8f0;border-radius:24px;box-shadow:0 10px 30px rgba(15,47,66,.1);">
+        <div style="font-size:54px;">🔍</div>
+        <h2 style="color:#1B435B;margin:10px 0;">Không tìm thấy công việc</h2>
+        <p style="color:#64748b;margin-bottom:22px;"><?= $error_msg !== '' ? h($error_msg) : 'Tin tuyển dụng này không tồn tại hoặc đã bị gỡ.' ?></p>
+        <a href="../Trang_tim_kiem_viec_lam/index.php" class="jd-apply-btn" style="display:inline-block;width:auto;text-decoration:none;">← Quay lại trang tìm kiếm</a>
+    </div></body></html><?php
     exit();
 }
 
-$row = $result->fetch_assoc();
-
-/* ================= HÀM HỖ TRỢ ================= */
-function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
-
-// Biến đoạn văn nhiều dòng thành danh sách gạch đầu dòng cho dễ đọc
-function text_to_html($text, $empty = 'Đang cập nhật...') {
-    $text = trim((string)$text);
-    if ($text === '') return '<p class="jd-muted">' . h($empty) . '</p>';
-
-    $lines = preg_split('/\r\n|\r|\n/', $text);
-    $lines = array_values(array_filter(array_map('trim', $lines), function ($l) { return $l !== ''; }));
-
-    if (count($lines) === 1) return '<p>' . h($lines[0]) . '</p>';
-
-    $html = '';
-    $in_list = false;
-    foreach ($lines as $line) {
-        // dòng kết thúc bằng ":" → tiêu đề nhỏ
-        if (mb_substr($line, -1, 1, 'UTF-8') === ':') {
-            if ($in_list) { $html .= '</ul>'; $in_list = false; }
-            $html .= '<p class="jd-sub">' . h($line) . '</p>';
-            continue;
-        }
-        // bỏ ký hiệu đầu dòng (-, •, *, 1.)
-        $clean = preg_replace('/^([-•*+·]+\s*|\d+[\.\)]\s+)/u', '', $line);
-        if (!$in_list) { $html .= '<ul class="jd-list">'; $in_list = true; }
-        $html .= '<li>' . h($clean) . '</li>';
-    }
-    if ($in_list) $html .= '</ul>';
-    return $html;
-}
-
 /* ================= DỮ LIỆU HIỂN THỊ ================= */
-$title        = h($row['title'] ?? 'Không xác định');
-$company      = h($row['company_name'] ?? 'Chưa cập nhật');
-$area         = h($row['work_area'] ?? 'Chưa cập nhật');
-$salary_txt   = isset($row['salary']) ? number_format($row['salary']) . ' USD' : 'Thỏa thuận';
-$working_time = !empty($row['working_time']) ? h($row['working_time']) : 'Đang cập nhật';
-$phone        = !empty($row['phone']) ? h($row['phone']) : 'Chưa cập nhật';
+$title      = h($job['title']);
+$company    = h($job['company_name']);
+$area       = h($job['work_location'] ?: 'Chưa cập nhật');
+$salary_txt = h(salary_text($job['salary_min'], $job['salary_max'], $job['salary_currency']));
+$work_type  = h($job['work_type_name']);
+$category   = h($job['category_name']);
 
-$desc_html         = text_to_html($row['description'] ?? '');
-$req_html          = text_to_html($row['requirement'] ?? '', 'Đang cập nhật');
-$company_desc_html = text_to_html($row['company_desscription'] ?? '', 'Đang cập nhật');
+$desc_html    = text_to_html($job['description']);
+$req_html     = text_to_html($job['requirements']);
+$benefit_html = text_to_html($job['benefits']);
+$company_desc_html = text_to_html($job['company_description']);
 
 // Hạn nộp + số ngày còn lại
 $deadline_txt   = 'Chưa cập nhật';
 $deadline_badge = '';
-if (!empty($row['deadline']) && $row['deadline'] !== '0000-00-00') {
-    $ts = strtotime($row['deadline'] . ' 23:59:59');
+$deadline_over  = false;
+if (!empty($job['deadline']) && $job['deadline'] !== '0000-00-00') {
+    $ts = strtotime($job['deadline'] . ' 23:59:59');
     if ($ts) {
         $deadline_txt = date('d/m/Y', $ts);
         $days = (int)ceil(($ts - time()) / 86400);
@@ -92,62 +133,81 @@ if (!empty($row['deadline']) && $row['deadline'] !== '0000-00-00') {
             $deadline_badge = '<span class="jd-badge ok">Còn ' . $days . ' ngày</span>';
         } else {
             $deadline_badge = '<span class="jd-badge off">Đã hết hạn</span>';
+            $deadline_over = true;
         }
     }
 }
 
-// Logo công ty (không có thì hiện chữ cái đầu)
-$logo_html = '<span class="jd-logo-letter">' . h(mb_strtoupper(mb_substr($row['company_name'] ?? 'C', 0, 1, 'UTF-8'), 'UTF-8')) . '</span>';
-if (!empty($row['logo'])) {
-    $logo_html = '<img src="../Trang_chu/images/' . h($row['logo']) . '" alt="Logo ' . $company . '">';
+// còn nhận hồ sơ không?
+$can_apply = ($job['job_status'] === 'published') && !$deadline_over;
+
+// Logo công ty (không có file thì hiện chữ cái đầu)
+$logo_html = company_logo_html($job['logo_path'], $job['company_name']);
+
+// Liên hệ công ty
+$contact_chips = '';
+if (!empty($job['company_address'])) $contact_chips .= '<span class="jd-chip">📍 ' . h($job['company_address']) . '</span>';
+if (!empty($job['company_phone']))   $contact_chips .= '<span class="jd-chip">📞 ' . h($job['company_phone']) . '</span>';
+if (!empty($job['company_email']))   $contact_chips .= '<span class="jd-chip">✉️ ' . h($job['company_email']) . '</span>';
+if (!empty($job['website_url']) && preg_match('#^https?://#i', $job['website_url'])) {
+    $contact_chips .= '<a class="jd-chip" href="' . h($job['website_url']) . '" target="_blank" rel="noopener">🌐 Website</a>';
 }
+if ($contact_chips === '') $contact_chips = '<span class="jd-chip">Chưa có thông tin liên hệ</span>';
 
-// Link xem thêm việc của công ty
-$company_search_url = '../Trang_tim_kiem_viec_lam/index.php?keyword=' . urlencode($row['company_name'] ?? '');
+$company_search_url = '../Trang_tim_kiem_viec_lam/index.php?keyword=' . urlencode($job['company_name']);
 
-// Nút ứng tuyển: phải đăng nhập mới ứng tuyển được
-$is_logged = isset($_SESSION['user_id']);
-if ($is_logged) {
-    $apply_btn = '<button type="button" class="jd-apply-btn" onclick="openApply()">📨 Ứng tuyển ngay</button>';
-} else {
+// Nút ứng tuyển
+if (!$can_apply) {
+    $apply_btn = '<button type="button" class="jd-apply-btn disabled" disabled>⏰ Đã hết hạn nhận hồ sơ</button>';
+} elseif (!$is_logged) {
     $apply_btn = '<a href="../sign_in/index.php" class="jd-apply-btn">🔐 Đăng nhập để ứng tuyển</a>';
+} elseif ($already_applied) {
+    $apply_btn = '<button type="button" class="jd-apply-btn done" disabled>✓ Bạn đã ứng tuyển vị trí này</button>';
+} else {
+    $apply_btn = '<button type="button" class="jd-apply-btn" onclick="openApply()">📨 Ứng tuyển ngay</button>';
 }
 
-/* ================= VIỆC LÀM TƯƠNG TỰ ================= */
-$area_esc = mysqli_real_escape_string($conn, $row['work_area'] ?? '');
-$sal      = (float)($row['salary'] ?? 0);
-$sql_sim  = "SELECT c.job_id, c.title, c.work_area, c.salary, n.company_name, n.logo
-             FROM Cong_viec c
-             LEFT JOIN Nha_tuyen_dung n ON c.employer_id = n.employer_id
-             WHERE c.job_id != '$job_id'
-             ORDER BY (c.work_area = '$area_esc') DESC, ABS(c.salary - $sal) ASC, c.job_id DESC
-             LIMIT 6";
-$res_sim = $conn->query($sql_sim);
-
+// Việc làm tương tự (HTML)
 $similar_html = '';
-if ($res_sim && $res_sim->num_rows > 0) {
-    while ($s = $res_sim->fetch_assoc()) {
-        $s_company = $s['company_name'] ?? 'Chưa cập nhật';
-        $s_logo = !empty($s['logo'])
-            ? '<img src="../Trang_chu/images/' . h($s['logo']) . '" alt="">'
-            : '<span>' . h(mb_strtoupper(mb_substr($s_company, 0, 1, 'UTF-8'), 'UTF-8')) . '</span>';
-        $similar_html .= '
-        <a class="jd-sim" href="Chi_tiet_viec_lam.php?id=' . urlencode($s['job_id']) . '">
-            <div class="jd-sim-logo">' . $s_logo . '</div>
+foreach ($similar as $s) {
+    $similar_html .= '
+        <a class="jd-sim" href="Chi_tiet_viec_lam.php?id=' . (int)$s['job_id'] . '">
+            <div class="jd-sim-logo">' . company_logo_html($s['logo_path'], $s['company_name']) . '</div>
             <div class="jd-sim-info">
                 <b>' . h($s['title']) . '</b>
-                <span class="jd-sim-company">' . h($s_company) . '</span>
-                <span class="jd-sim-meta">💰 ' . number_format($s['salary']) . ' USD · 📍 ' . h($s['work_area']) . '</span>
+                <span class="jd-sim-company">' . h($s['company_name']) . '</span>
+                <span class="jd-sim-meta">💰 ' . h(salary_text($s['salary_min'], $s['salary_max'], $s['salary_currency'])) . ' · 📍 ' . h($s['work_location']) . '</span>
             </div>
         </a>';
-    }
-} else {
+}
+if ($similar_html === '') {
     $similar_html = '<p class="jd-muted" style="text-align:center;padding:16px 0;">Chưa có việc làm tương tự</p>';
 }
 
-$prefill_name  = isset($_SESSION['fullname']) ? h($_SESSION['fullname']) : '';
-$prefill_email = isset($_SESSION['email']) ? h($_SESSION['email']) : '';
-$prefill_phone = isset($_SESSION['phone']) ? h($_SESSION['phone']) : '';
+// Tên + ảnh đại diện trên thanh header (lấy từ hồ sơ, giống các trang khác)
+$hdr_name   = (string)($profile['full_name'] ?? ($_SESSION['fullname'] ?? ($_SESSION['username'] ?? '')));
+$hdr_avatar = '../Trang_chu/images/avartar.png';
+if (!empty($profile['avatar_path'])) {
+    $rel = ltrim(str_replace('\\', '/', trim((string)$profile['avatar_path'])), '/');
+    if ($rel !== '' && strpos($rel, '..') === false && is_file(__DIR__ . '/../Trang_nguoi_dung/' . $rel)) {
+        $hdr_avatar = '../Trang_nguoi_dung/' . $rel;
+    }
+}
+
+// Điền sẵn form ứng tuyển
+$prefill_name  = h($profile['full_name'] ?? ($_SESSION['fullname'] ?? ''));
+$prefill_phone = h($profile['phone'] ?? '');
+$prefill_email = h($user_email);
+
+// Thông báo sau khi ứng tuyển (do Ung_tuyen.php gửi về)
+$flash_html = '';
+if (!empty($_SESSION['flash'])) {
+    $f = $_SESSION['flash'];
+    unset($_SESSION['flash']);
+    $ok = ($f['type'] ?? '') === 'ok';
+    $flash_html = '<div class="jd-flash ' . ($ok ? 'ok' : 'err') . '">' . ($ok ? '✅ ' : '⚠️ ') . h($f['msg'] ?? '')
+                . ($ok ? ' <a href="../Trang_nguoi_dung/vieclamdaungtuyen.php">Xem việc đã ứng tuyển →</a>' : '') . '</div>';
+}
 ?>
 <!DOCTYPE html>
 <html lang="vi">
@@ -156,6 +216,21 @@ $prefill_phone = isset($_SESSION['phone']) ? h($_SESSION['phone']) : '';
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= $title ?> - <?= $company ?> | Việc Làm Tốt</title>
     <link rel="stylesheet" href="Chi_tiet_viec_lam.css">
+    <style>
+        /* Nút thông báo + tin nhắn trên thanh header */
+        .user-menu .icon-btn {
+            display: inline-flex !important; align-items: center; justify-content: center;
+            width: 44px !important; height: 44px !important; padding: 0 !important;
+            border-radius: 50% !important; background: #f1f5f9 !important; color: #1B435B !important;
+            border: 1px solid #e2e8f0 !important; box-shadow: none !important;
+            text-decoration: none; transition: .25s;
+        }
+        .user-menu .icon-btn:hover {
+            background: #1B435B !important; color: #fff !important; border-color: #1B435B !important;
+            transform: translateY(-2px); box-shadow: 0 8px 18px rgba(27, 67, 91, .28) !important;
+        }
+        .user-menu .icon-btn svg { display: block; }
+    </style>
 </head>
 <body>
 
@@ -197,15 +272,13 @@ $prefill_phone = isset($_SESSION['phone']) ? h($_SESSION['phone']) : '';
     <div class="auth-buttons">
         <?php if(isset($_SESSION['username'])){ ?>
             <div class="user-menu">
-                <a href="#" class="icon-btn"><img src="../Trang_chu/images/bell.png" alt="Thông báo"></a>
-                <a href="#" class="icon-btn"><img src="../Trang_chu/images/messenger.png" alt="Tin nhắn"></a>
+                <a href="#" class="icon-btn" title="Thông báo" aria-label="Thông báo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></a>
+                <a href="#" class="icon-btn" title="Tin nhắn" aria-label="Tin nhắn"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.7-.8L3 21l1.9-5.1A8.4 8.4 0 1 1 21 11.5z"/></svg></a>
                 <div class="profile-box">
-                    <?php if(isset($_SESSION['fullname'])): ?>
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <img src="../Trang_chu/images/avartar.png" class="avatar" style="width: 36px; height: 36px; border-radius: 50%;">
-                            <span style="color: #1B435B; font-weight: 600; font-size: 14px;"><?php echo htmlspecialchars($_SESSION['fullname']); ?></span>
-                        </div>
-                    <?php endif; ?>
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <img src="<?= h($hdr_avatar) ?>" class="avatar" alt="" style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover;">
+                        <span style="color: #1B435B; font-weight: 600; font-size: 14px;"><?= h($hdr_name) ?></span>
+                    </div>
                     <span class="arrow">▼</span>
                     <div class="dropdown-menu">
                         <a href="../Trang_nguoi_dung/hosocanhan.php">Hồ sơ cá nhân</a>
@@ -237,6 +310,8 @@ $prefill_phone = isset($_SESSION['phone']) ? h($_SESSION['phone']) : '';
 
 <div class="jd-wrap">
 
+    <?= $flash_html ?>
+
     <!-- Thẻ tiêu đề việc làm -->
     <div class="jd-top">
         <div class="jd-logo"><?= $logo_html ?></div>
@@ -247,7 +322,8 @@ $prefill_phone = isset($_SESSION['phone']) ? h($_SESSION['phone']) : '';
             <div class="jd-tags">
                 <span class="tag-money">💰 <?= $salary_txt ?></span>
                 <span>📍 <?= $area ?></span>
-                <span>🕒 <?= $working_time ?></span>
+                <span>🕒 <?= $work_type ?></span>
+                <span>📂 <?= $category ?></span>
             </div>
         </div>
 
@@ -273,7 +349,7 @@ $prefill_phone = isset($_SESSION['phone']) ? h($_SESSION['phone']) : '';
         </div>
         <div class="jd-fact">
             <div class="jd-fact-ico c4">🕒</div>
-            <div><span>Thời gian làm việc</span><b><?= $working_time ?></b></div>
+            <div><span>Loại hình</span><b><?= $work_type ?></b></div>
         </div>
     </div>
 
@@ -292,14 +368,19 @@ $prefill_phone = isset($_SESSION['phone']) ? h($_SESSION['phone']) : '';
             </section>
 
             <section class="jd-box">
+                <h2><i>🎁</i> Quyền lợi được hưởng</h2>
+                <?= $benefit_html ?>
+            </section>
+
+            <section class="jd-box">
                 <h2><i>🏢</i> Thông tin công ty</h2>
                 <div class="jd-company-card">
                     <div class="jd-company-logo"><?= $logo_html ?></div>
                     <div class="jd-company-info">
                         <h3><?= $company ?></h3>
                         <?= $company_desc_html ?>
+                        <div class="jd-chips"><?= $contact_chips ?></div>
                         <div class="jd-company-actions">
-                            <span class="jd-phone">📞 Liên hệ: <?= $phone ?></span>
                             <a href="<?= h($company_search_url) ?>" class="jd-link">Xem việc làm khác của công ty →</a>
                         </div>
                     </div>
@@ -370,7 +451,7 @@ $prefill_phone = isset($_SESSION['phone']) ? h($_SESSION['phone']) : '';
         </div>
 
         <form id="applyForm" action="Ung_tuyen.php" method="POST" enctype="multipart/form-data" onsubmit="return validateForm()">
-            <input type="hidden" name="job_id" value="<?= h($row['job_id'] ?? '') ?>">
+            <input type="hidden" name="job_id" value="<?= (int)$job['job_id'] ?>">
 
             <div class="form-group">
                 <label>Họ và tên <span class="required">*</span></label>
@@ -380,27 +461,14 @@ $prefill_phone = isset($_SESSION['phone']) ? h($_SESSION['phone']) : '';
 
             <div class="form-row">
                 <div class="form-group">
-                    <label>Email <span class="required">*</span></label>
-                    <input type="email" id="email" name="email" value="<?= $prefill_email ?>" placeholder="email@example.com">
-                    <div class="error-message" id="email-error">Vui lòng nhập email hợp lệ</div>
-                </div>
-                <div class="form-group">
                     <label>Số điện thoại <span class="required">*</span></label>
                     <input type="text" id="phone" name="phone" value="<?= $prefill_phone ?>" placeholder="0901234567">
                     <div class="error-message" id="phone-error">Vui lòng nhập số điện thoại (10 số)</div>
                 </div>
-            </div>
-
-            <div class="form-group">
-                <label>Địa điểm làm việc mong muốn <span class="required">*</span></label>
-                <select id="diadiem" name="diadiem">
-                    <option value="">-- Chọn địa điểm --</option>
-                    <option value="Hồ Chí Minh">Hồ Chí Minh</option>
-                    <option value="Hà Nội">Hà Nội</option>
-                    <option value="Đà Nẵng">Đà Nẵng</option>
-                    <option value="Bình Định">Bình Định</option>
-                </select>
-                <div class="error-message" id="diadiem-error">Vui lòng chọn địa điểm làm việc</div>
+                <div class="form-group">
+                    <label>Email (từ tài khoản)</label>
+                    <input type="email" id="email" value="<?= $prefill_email ?>" readonly>
+                </div>
             </div>
 
             <div class="form-group">
@@ -461,13 +529,8 @@ function validateForm() {
 
     ok = setError('hoten', document.getElementById('hoten').value.trim() === '') && ok;
 
-    var email = document.getElementById('email').value.trim();
-    ok = setError('email', !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) && ok;
-
     var phone = document.getElementById('phone').value.trim();
     ok = setError('phone', !/^[0-9]{10}$/.test(phone)) && ok;
-
-    ok = setError('diadiem', document.getElementById('diadiem').value === '') && ok;
 
     // File CV
     var cv = document.getElementById('cv').files[0];
