@@ -1,128 +1,184 @@
 <?php 
 session_start();
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
-
-include 'connect.php'; 
+include 'connect.php';   // kết nối PDO + các hàm dùng chung (h, salary_text, ...)
 
 /* ================= NHẬN DỮ LIỆU TỪ URL ================= */
-$keyword_raw      = isset($_GET['keyword'])      ? trim($_GET['keyword'])      : '';
-$location_raw     = isset($_GET['location'])     ? trim($_GET['location'])     : '';
-$profession_raw   = isset($_GET['profession'])   ? trim($_GET['profession'])   : '';
-$salary_range     = isset($_GET['salary_range']) ? trim($_GET['salary_range']) : '';
-$sort             = isset($_GET['sort'])         ? trim($_GET['sort'])         : 'suggest';
+$keyword  = trim($_GET['keyword']  ?? '');
+$location = trim($_GET['location'] ?? '');
+$category = trim($_GET['category'] ?? '');     // tên danh mục nghề (bảng danh_muc_nghe)
+$jobtype  = trim($_GET['jobtype']  ?? '');     // tên loại hình (bảng loai_hinh_lam_viec)
+$salary   = trim($_GET['salary']   ?? '');     // dạng "min-max" (VND/tháng)
+$sort     = trim($_GET['sort']     ?? 'suggest');
+$page     = max(1, (int)($_GET['page'] ?? 1));
 
-$keyword    = mysqli_real_escape_string($conn, $keyword_raw);
-$location   = mysqli_real_escape_string($conn, $location_raw);
-$profession = mysqli_real_escape_string($conn, $profession_raw);
+$limit = 10;
 
-/* ================= SẮP XẾP ================= */
+// Các mức lương để lọc (VND/tháng)
+$salary_options = [
+    '0-10000000'            => 'Dưới 10 triệu',
+    '10000000-20000000'     => '10 - 20 triệu',
+    '20000000-30000000'     => '20 - 30 triệu',
+    '30000000-999999999999' => 'Trên 30 triệu',
+];
+
+// Cách sắp xếp
 $sort_map = [
-    'suggest'     => 'c.job_id DESC',   // đề xuất: xếp xen kẽ giữa các công ty (xem bên dưới)
-    'newest'      => 'c.job_id DESC',
-    'salary_desc' => 'c.salary DESC, c.job_id DESC',
-    'salary_asc'  => 'c.salary ASC, c.job_id DESC'
+    'suggest'     => 'j.job_id DESC',   // đề xuất: xếp xen kẽ giữa các công ty (xem bên dưới)
+    'newest'      => 'j.job_id DESC',
+    'salary_desc' => 'COALESCE(j.salary_max, j.salary_min) DESC, j.job_id DESC',
+    'salary_asc'  => 'COALESCE(j.salary_min, j.salary_max) ASC, j.job_id DESC',
 ];
 if (!isset($sort_map[$sort])) $sort = 'suggest';
 
-/* ================= PHÂN TRANG ================= */
-$limit = 10; 
-$page  = isset($_GET['page']) && is_numeric($_GET['page']) ? (int)$_GET['page'] : 1;
-if ($page < 1) $page = 1;
-$offset = ($page - 1) * $limit;
-
-/* ================= ĐỊA ĐIỂM: một thành phố có nhiều cách viết ================= */
+// work_location là chữ nhập tay (VD: "TP. Hồ Chí Minh", "Quy Nhơn, Bình Định")
+// nên một thành phố được tìm theo nhiều cách viết.
 $location_groups = [
     ['Hà Nội', 'Ha Noi', 'Hanoi'],
     ['Hồ Chí Minh', 'Ho Chi Minh', 'HCM', 'Sài Gòn', 'Sai Gon'],
     ['Đà Nẵng', 'Da Nang', 'Danang'],
     ['Quy Nhơn', 'Quy Nhon'],
 ];
-$loc_terms = [$location_raw];
-$loc_key = mb_strtolower($location_raw, 'UTF-8');
-foreach ($location_groups as $group) {
-    foreach ($group as $name) {
-        if (mb_strtolower($name, 'UTF-8') === $loc_key) { $loc_terms = $group; break 2; }
+
+$categories   = [];
+$worktypes    = [];
+$rows         = [];
+$total_rows   = 0;
+$total_pages  = 1;
+$error_msg    = '';
+
+try {
+    $pdo = get_pdo();
+
+    // Danh sách cho ô lọc bên trái
+    $categories = $pdo->query("SELECT category_name FROM danh_muc_nghe ORDER BY category_name")->fetchAll(PDO::FETCH_COLUMN);
+    $worktypes  = $pdo->query("SELECT work_type_name FROM loai_hinh_lam_viec ORDER BY work_type_id")->fetchAll(PDO::FETCH_COLUMN);
+
+    /* ================= ĐIỀU KIỆN LỌC ================= */
+    // Chỉ hiện tin đang tuyển (published) và chưa quá hạn nộp.
+    $where  = ["j.job_status = 'published'", "(j.deadline IS NULL OR j.deadline >= CURDATE())"];
+    $params = [];
+
+    // Từ khóa: tìm theo tên vị trí hoặc tên công ty
+    if ($keyword !== '') {
+        $where[] = "(j.title LIKE :kw1 OR n.company_name LIKE :kw2)";
+        $params[':kw1'] = '%' . like_escape($keyword) . '%';
+        $params[':kw2'] = '%' . like_escape($keyword) . '%';
     }
-}
 
-/* ================= ĐIỀU KIỆN LỌC ================= */
-$where_clause = " WHERE 1=1"; 
-
-if ($keyword != '') {
-    $where_clause .= " AND (c.title LIKE '%$keyword%' OR IFNULL(n.company_name, '') LIKE '%$keyword%')";
-}
-if ($location_raw != '') {
-    $conds = [];
-    foreach ($loc_terms as $t) {
-        $conds[] = "c.work_area LIKE '%" . mysqli_real_escape_string($conn, $t) . "%'";
+    // Địa điểm
+    if ($location !== '') {
+        $loc_terms = [$location];
+        $loc_key = mb_strtolower($location, 'UTF-8');
+        foreach ($location_groups as $group) {
+            foreach ($group as $name) {
+                if (mb_strtolower($name, 'UTF-8') === $loc_key) { $loc_terms = $group; break 2; }
+            }
+        }
+        $loc_conds = [];
+        foreach ($loc_terms as $i => $term) {
+            $loc_conds[] = "j.work_location LIKE :loc{$i}";
+            $params[":loc{$i}"] = '%' . like_escape($term) . '%';
+        }
+        $where[] = '(' . implode(' OR ', $loc_conds) . ')';
     }
-    $where_clause .= " AND (" . implode(' OR ', $conds) . ")";
-}
-if ($profession != '') {
-    $where_clause .= " AND c.title LIKE '%$profession%'";
-}
-if ($salary_range != '') {
-    if ($salary_range == 'under_1000') {
-        $where_clause .= " AND c.salary < 1000";
-    } elseif ($salary_range == '1000_2000') {
-        $where_clause .= " AND c.salary BETWEEN 1000 AND 2000";
-    } elseif ($salary_range == '2000_3000') {
-        $where_clause .= " AND c.salary BETWEEN 2000 AND 3000";
-    } elseif ($salary_range == 'over_3000') {
-        $where_clause .= " AND c.salary > 3000";
+
+    // Danh mục nghề
+    if ($category !== '') {
+        $where[] = 'dm.category_name = :cat';
+        $params[':cat'] = $category;
     }
-}
 
-/* ================= ĐẾM TỔNG ================= */
-$total_sql = "SELECT COUNT(c.job_id) as total FROM Cong_viec c LEFT JOIN Nha_tuyen_dung n ON c.employer_id = n.employer_id" . $where_clause;
-$total_result = mysqli_query($conn, $total_sql);
-$total_rows = 0;
+    // Loại công việc: Toàn thời gian, Bán thời gian, Thực tập, Hợp đồng
+    if ($jobtype !== '') {
+        $where[] = 'lh.work_type_name = :wt';
+        $params[':wt'] = $jobtype;
+    }
 
-if ($total_result) {
-    $row_count = mysqli_fetch_assoc($total_result);
-    $total_rows = $row_count['total'];
-}
+    // Mức lương: tin được tính nếu khoảng lương của tin giao với khoảng chọn
+    if ($salary !== '' && strpos($salary, '-') !== false) {
+        list($smin, $smax) = array_map('floatval', explode('-', $salary, 2));
+        $where[] = '(j.salary_max IS NULL OR j.salary_max >= :smin) AND (j.salary_min IS NULL OR j.salary_min <= :smax)';
+        $params[':smin'] = $smin;
+        $params[':smax'] = $smax;
+    }
 
-$total_pages = ceil($total_rows / $limit);
-if ($total_pages < 1) $total_pages = 1;
+    $from = "FROM cong_viec j
+             JOIN nha_tuyen_dung n      ON n.employer_id  = j.employer_id
+             JOIN danh_muc_nghe dm      ON dm.category_id = j.category_id
+             JOIN loai_hinh_lam_viec lh ON lh.work_type_id = j.work_type_id
+             WHERE " . implode(' AND ', $where);
 
-if ($page > $total_pages) {
-    $page = $total_pages;
+    /* ================= ĐẾM TỔNG ================= */
+    $count_stmt = $pdo->prepare("SELECT COUNT(*) AS total $from");
+    $count_stmt->execute($params);
+    $total_rows  = (int)$count_stmt->fetch()['total'];
+    $total_pages = max(1, (int)ceil($total_rows / $limit));
+
+    if ($page > $total_pages) $page = $total_pages;
     $offset = ($page - 1) * $limit;
-}
 
-/* ================= LẤY DANH SÁCH ================= */
-$sql_plain = "SELECT c.job_id, c.title, c.salary, c.work_area, n.company_name, n.logo 
-        FROM Cong_viec c 
-        LEFT JOIN Nha_tuyen_dung n ON c.employer_id = n.employer_id" 
-        . $where_clause . 
-        " ORDER BY " . $sort_map[$sort] . " 
-        LIMIT $limit OFFSET $offset";
+    /* ================= LẤY DANH SÁCH ================= */
+    $cols = "j.job_id, j.title, j.salary_min, j.salary_max, j.salary_currency, j.work_location,
+             n.company_name, n.logo_path, dm.category_name, lh.work_type_name";
 
-$result = false;
+    $sql_plain = "SELECT $cols $from ORDER BY " . $sort_map[$sort]
+               . " LIMIT " . (int)$limit . " OFFSET " . (int)$offset;
 
-// "Đề xuất": mỗi công ty hiện 1 việc trước rồi mới tới việc thứ 2... (không dồn một công ty thành cả hàng)
-if ($sort === 'suggest') {
-    $sql_mix = "SELECT t.* FROM (
-                    SELECT c.job_id, c.title, c.salary, c.work_area, n.company_name, n.logo,
-                           ROW_NUMBER() OVER (PARTITION BY c.employer_id ORDER BY c.job_id DESC) AS rn
-                    FROM Cong_viec c 
-                    LEFT JOIN Nha_tuyen_dung n ON c.employer_id = n.employer_id" 
-                    . $where_clause . "
-                ) t 
-                ORDER BY t.rn ASC, t.job_id DESC 
-                LIMIT $limit OFFSET $offset";
-    try {
-        $result = mysqli_query($conn, $sql_mix);
-    } catch (Throwable $e) {
-        $result = false;   // MySQL/MariaDB cũ không có ROW_NUMBER → dùng truy vấn thường
+    $done = false;
+
+    // "Đề xuất": mỗi công ty hiện 1 việc trước rồi mới tới việc thứ 2... (không dồn một công ty thành cả hàng)
+    // ROW_NUMBER cần MySQL 8+ hoặc MariaDB 10.2+ (XAMPP bản mới đều có)
+    if ($sort === 'suggest') {
+        try {
+            $sql_mix = "SELECT t.* FROM (
+                            SELECT $cols,
+                                   ROW_NUMBER() OVER (PARTITION BY j.employer_id ORDER BY j.job_id DESC) AS rn
+                            $from
+                        ) t
+                        ORDER BY t.rn ASC, t.job_id DESC
+                        LIMIT " . (int)$limit . " OFFSET " . (int)$offset;
+            $stmt = $pdo->prepare($sql_mix);
+            $stmt->execute($params);
+            $rows = $stmt->fetchAll();
+            $done = true;
+        } catch (Throwable $e) {
+            $done = false;   // MySQL/MariaDB cũ → dùng truy vấn thường
+        }
     }
+
+    if (!$done) {
+        $stmt = $pdo->prepare($sql_plain);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll();
+    }
+
+} catch (Throwable $e) {
+    $error_msg = DEBUG ? 'Lỗi: ' . $e->getMessage() : 'Không tải được danh sách việc làm.';
 }
 
-if (!$result) {
-    $result = mysqli_query($conn, $sql_plain);
+/* ================= TÊN + ẢNH ĐẠI DIỆN TRÊN HEADER ================= */
+$hdr_name   = (string)($_SESSION['fullname'] ?? ($_SESSION['username'] ?? ''));
+$hdr_avatar = '../Trang_chu/images/avartar.png';
+if (isset($_SESSION['username']) || isset($_SESSION['user_id'])) {
+    try {
+        $pdo_h = get_pdo();
+        if (isset($_SESSION['user_id']) && ctype_digit((string)$_SESSION['user_id'])) {
+            $st = $pdo_h->prepare('SELECT full_name, avatar_path FROM ho_so_ung_vien WHERE user_id = ?');
+            $st->execute([(int)$_SESSION['user_id']]);
+        } else {
+            $st = $pdo_h->prepare('SELECT h.full_name, h.avatar_path FROM ho_so_ung_vien h
+                                   JOIN tai_khoan t ON t.user_id = h.user_id WHERE t.username = ?');
+            $st->execute([$_SESSION['username']]);
+        }
+        $hrow = $st->fetch();
+        if ($hrow) {
+            if (!empty($hrow['full_name'])) $hdr_name = $hrow['full_name'];
+            $rel = ltrim(str_replace('\\', '/', trim((string)$hrow['avatar_path'])), '/');
+            if ($rel !== '' && strpos($rel, '..') === false && is_file(__DIR__ . '/../Trang_nguoi_dung/' . $rel)) {
+                $hdr_avatar = '../Trang_nguoi_dung/' . $rel;
+            }
+        }
+    } catch (Throwable $e) { /* lỗi DB thì giữ ảnh mặc định */ }
 }
 
 /* ================= HÀM HỖ TRỢ ================= */
@@ -134,24 +190,16 @@ function buildUrl($overrides = [], $remove = []) {
     return "index.php" . (empty($params) ? "" : "?" . http_build_query($params));
 }
 function getPaginationUrl($p) { return buildUrl(['page' => $p]); }
-function selected($a, $b) { return $a === $b ? 'selected' : ''; }
-function checked($a, $b)  { return $a === $b ? 'checked' : ''; }
+function selected($a, $b) { return (string)$a === (string)$b ? 'selected' : ''; }
+function checked($a, $b)  { return (string)$a === (string)$b ? 'checked' : ''; }
 
-$salary_labels = [
-    'under_1000' => 'Dưới 1000 USD',
-    '1000_2000'  => '1000 - 2000 USD',
-    '2000_3000'  => '2000 - 3000 USD',
-    'over_3000'  => 'Trên 3000 USD'
-];
-
-// Các bộ lọc đang bật (để hiện thành thẻ nhỏ, bấm × là bỏ)
+// Các bộ lọc đang bật (hiện thành thẻ nhỏ, bấm × là bỏ)
 $active_filters = [];
-if ($keyword_raw != '')    $active_filters[] = ['Từ khóa: ' . $keyword_raw, buildUrl(['page' => 1], ['keyword'])];
-if ($location_raw != '')   $active_filters[] = ['Địa điểm: ' . $location_raw, buildUrl(['page' => 1], ['location'])];
-if ($profession_raw != '') $active_filters[] = ['Ngành: ' . $profession_raw, buildUrl(['page' => 1], ['profession'])];
-if (isset($salary_labels[$salary_range])) $active_filters[] = ['Lương: ' . $salary_labels[$salary_range], buildUrl(['page' => 1], ['salary_range'])];
-
-$professions = ['Developer', 'Tester', 'Data', 'DevOps', 'Business Analyst', 'Designer', 'Marketing', 'Kế toán', 'Kinh doanh', 'Nhân sự'];
+if ($keyword  != '') $active_filters[] = ['Từ khóa: ' . $keyword, buildUrl(['page' => 1], ['keyword'])];
+if ($location != '') $active_filters[] = ['Địa điểm: ' . $location, buildUrl(['page' => 1], ['location'])];
+if ($category != '') $active_filters[] = ['Ngành: ' . $category, buildUrl(['page' => 1], ['category'])];
+if ($jobtype  != '') $active_filters[] = ['Loại hình: ' . $jobtype, buildUrl(['page' => 1], ['jobtype'])];
+if (isset($salary_options[$salary])) $active_filters[] = ['Lương: ' . $salary_options[$salary], buildUrl(['page' => 1], ['salary'])];
 ?>
 <!DOCTYPE html>
 <html lang="vi">
@@ -160,6 +208,21 @@ $professions = ['Developer', 'Tester', 'Data', 'DevOps', 'Business Analyst', 'De
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Tìm kiếm việc làm - Việc Làm Tốt</title>
     <link rel="stylesheet" href="style.css">
+    <style>
+        /* Nút thông báo + tin nhắn trên thanh header */
+        .user-menu .icon-btn {
+            display: inline-flex !important; align-items: center; justify-content: center;
+            width: 44px !important; height: 44px !important; padding: 0 !important;
+            border-radius: 50% !important; background: #f1f5f9 !important; color: #1B435B !important;
+            border: 1px solid #e2e8f0 !important; box-shadow: none !important;
+            text-decoration: none; transition: .25s;
+        }
+        .user-menu .icon-btn:hover {
+            background: #1B435B !important; color: #fff !important; border-color: #1B435B !important;
+            transform: translateY(-2px); box-shadow: 0 8px 18px rgba(27, 67, 91, .28) !important;
+        }
+        .user-menu .icon-btn svg { display: block; }
+    </style>
 </head>
 <body>
 
@@ -201,15 +264,13 @@ $professions = ['Developer', 'Tester', 'Data', 'DevOps', 'Business Analyst', 'De
     <div class="auth-buttons">
         <?php if(isset($_SESSION['username'])){ ?>
             <div class="user-menu">
-                <a href="#" class="icon-btn"><img src="../Trang_chu/images/bell.png" alt="Thông báo"></a>
-                <a href="#" class="icon-btn"><img src="../Trang_chu/images/messenger.png" alt="Tin nhắn"></a>
+                <a href="#" class="icon-btn" title="Thông báo" aria-label="Thông báo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></a>
+                <a href="#" class="icon-btn" title="Tin nhắn" aria-label="Tin nhắn"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.7-.8L3 21l1.9-5.1A8.4 8.4 0 1 1 21 11.5z"/></svg></a>
                 <div class="profile-box">
-                    <?php if(isset($_SESSION['fullname'])): ?>
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <img src="../Trang_chu/images/avartar.png" class="avatar" style="width: 36px; height: 36px; border-radius: 50%;">
-                            <span style="color: #1B435B; font-weight: 600; font-size: 14px;"><?php echo htmlspecialchars($_SESSION['fullname']); ?></span>
-                        </div>
-                    <?php endif; ?>
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <img src="<?php echo h($hdr_avatar); ?>" class="avatar" alt="" style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover;">
+                        <span style="color: #1B435B; font-weight: 600; font-size: 14px;"><?php echo h($hdr_name); ?></span>
+                    </div>
                     <span class="arrow">▼</span>
                     <div class="dropdown-menu">
                         <a href="../Trang_nguoi_dung/hosocanhan.php">Hồ sơ cá nhân</a>
@@ -238,9 +299,9 @@ $professions = ['Developer', 'Tester', 'Data', 'DevOps', 'Business Analyst', 'De
             <p class="sr-hero-sub">Hàng nghìn cơ hội từ các nhà tuyển dụng uy tín đang chờ bạn khám phá.</p>
 
             <div class="search-box">
-                <input type="text" name="keyword" value="<?php echo htmlspecialchars($keyword_raw); ?>" placeholder="Vị trí tuyển dụng, Tên công ty">
+                <input type="text" name="keyword" value="<?php echo h($keyword); ?>" placeholder="Vị trí tuyển dụng, Tên công ty">
                 <div class="divider"></div>
-                <input type="text" name="location" value="<?php echo htmlspecialchars($location_raw); ?>" placeholder="Địa điểm"> 
+                <input type="text" name="location" value="<?php echo h($location); ?>" placeholder="Địa điểm"> 
                 <button type="submit" class="search-btn">
                     <img src="../Trang_chu/images/search_24dp_1F1F1F_FILL0_wght400_GRAD0_opsz24.png" alt="">
                     Tìm Kiếm
@@ -272,26 +333,36 @@ $professions = ['Developer', 'Tester', 'Data', 'DevOps', 'Business Analyst', 'De
 
             <div class="sr-group">
                 <label class="sr-label">Ngành nghề</label>
-                <select name="profession" class="sr-select">
+                <select name="category" class="sr-select">
                     <option value="">Tất cả ngành nghề</option>
-                    <?php foreach ($professions as $p) { ?>
-                        <option value="<?php echo htmlspecialchars($p); ?>" <?php echo selected($profession_raw, $p); ?>><?php echo htmlspecialchars($p); ?></option>
+                    <?php foreach ($categories as $c) { ?>
+                        <option value="<?php echo h($c); ?>" <?php echo selected($category, $c); ?>><?php echo h($c); ?></option>
                     <?php } ?>
                 </select>
             </div>
 
             <div class="sr-group">
-                <label class="sr-label">Mức lương</label>
+                <label class="sr-label">Loại hình công việc</label>
+                <select name="jobtype" class="sr-select">
+                    <option value="">Tất cả loại hình</option>
+                    <?php foreach ($worktypes as $w) { ?>
+                        <option value="<?php echo h($w); ?>" <?php echo selected($jobtype, $w); ?>><?php echo h($w); ?></option>
+                    <?php } ?>
+                </select>
+            </div>
+
+            <div class="sr-group">
+                <label class="sr-label">Mức lương (VND/tháng)</label>
                 <div class="sr-radios">
-                    <label class="sr-radio"><input type="radio" name="salary_range" value="" <?php echo checked($salary_range, ''); ?>><span>Tất cả mức lương</span></label>
-                    <label class="sr-radio"><input type="radio" name="salary_range" value="under_1000" <?php echo checked($salary_range, 'under_1000'); ?>><span>Dưới 1000 USD</span></label>
-                    <label class="sr-radio"><input type="radio" name="salary_range" value="1000_2000" <?php echo checked($salary_range, '1000_2000'); ?>><span>1000 - 2000 USD</span></label>
-                    <label class="sr-radio"><input type="radio" name="salary_range" value="2000_3000" <?php echo checked($salary_range, '2000_3000'); ?>><span>2000 - 3000 USD</span></label>
-                    <label class="sr-radio"><input type="radio" name="salary_range" value="over_3000" <?php echo checked($salary_range, 'over_3000'); ?>><span>Trên 3000 USD</span></label>
+                    <label class="sr-radio"><input type="radio" name="salary" value="" <?php echo checked($salary, ''); ?>><span>Tất cả mức lương</span></label>
+                    <?php foreach ($salary_options as $val => $label) { ?>
+                    <label class="sr-radio"><input type="radio" name="salary" value="<?php echo h($val); ?>" <?php echo checked($salary, $val); ?>><span><?php echo h($label); ?></span></label>
+                    <?php } ?>
                 </div>
             </div>
 
-            <div class="sr-actions">
+            
+<div class="sr-actions">
                 <button type="submit" class="sr-apply">Áp dụng lọc</button>
                 <a href="index.php" class="sr-clear">Xóa bộ lọc</a>
             </div>
@@ -323,26 +394,27 @@ $professions = ['Developer', 'Tester', 'Data', 'DevOps', 'Business Analyst', 'De
             <?php } ?>
 
             <main class="sr-list">
-                <?php if ($result && mysqli_num_rows($result) > 0) {
-                    while($row = mysqli_fetch_assoc($result)) { 
+                <?php if ($error_msg !== '') { ?>
+                    <div class="sr-empty">
+                        <div class="sr-empty-ico">⚠️</div>
+                        <h3>Không tải được danh sách việc làm</h3>
+                        <p><?php echo h($error_msg); ?></p>
+                    </div>
+                <?php } elseif (!empty($rows)) {
+                    foreach ($rows as $row) {
                         $company = !empty($row['company_name']) ? $row['company_name'] : 'Chưa cập nhật';
-                        $detail  = "../Chi_tiet_viec_lam/Chi_tiet_viec_lam.php?id=" . urlencode($row['job_id']);
+                        $detail  = "../Chi_tiet_viec_lam/Chi_tiet_viec_lam.php?id=" . (int)$row['job_id'];
                 ?>
                     <article class="sr-card">
-                        <div class="sr-logo">
-                            <?php if (!empty($row['logo'])) { ?>
-                                <img src="../Trang_chu/images/<?php echo htmlspecialchars($row['logo']); ?>" alt="">
-                            <?php } else { ?>
-                                <span><?php echo htmlspecialchars(mb_strtoupper(mb_substr($company, 0, 1, 'UTF-8'), 'UTF-8')); ?></span>
-                            <?php } ?>
-                        </div>
+                        <div class="sr-logo"><?php echo company_logo_html($row['logo_path'], $company); ?></div>
 
                         <div class="sr-info">
-                            <h3><a href="<?php echo $detail; ?>"><?php echo htmlspecialchars($row['title']); ?></a></h3>
-                            <div class="sr-company"><?php echo htmlspecialchars($company); ?></div>
+                            <h3><a href="<?php echo $detail; ?>"><?php echo h($row['title']); ?></a></h3>
+                            <div class="sr-company"><?php echo h($company); ?> · <?php echo h($row['category_name']); ?></div>
                             <div class="sr-pills">
-                                <span class="pill-money">💰 <?php echo number_format($row['salary']); ?> USD</span>
-                                <span class="pill-place">📍 <?php echo htmlspecialchars($row['work_area']); ?></span>
+                                <span class="pill-money">💰 <?php echo h(salary_text($row['salary_min'], $row['salary_max'], $row['salary_currency'])); ?></span>
+                                <span class="pill-place">📍 <?php echo h($row['work_location']); ?></span>
+                                <span class="pill-type">🕒 <?php echo h($row['work_type_name']); ?></span>
                             </div>
                         </div>
 

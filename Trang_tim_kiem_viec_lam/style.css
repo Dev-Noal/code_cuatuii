@@ -633,3 +633,6 @@ img { max-width: 100%; }
     .sr-btn { width: 100%; text-align: center; }
     .footer-content { grid-template-columns: 1fr; }
 }
+
+/* chữ cái đầu khi công ty chưa có logo */
+.logo-letter { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 800; color: #fff; background: linear-gradient(135deg, var(--navy), var(--teal)); }
