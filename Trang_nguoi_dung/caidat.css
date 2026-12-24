@@ -1,8 +1,3 @@
-/* =====================================================
-   TRANG CÀI ĐẶT TÀI KHOẢN - dùng chung phong cách với hosocanhan.css
-   (nạp SAU hosocanhan.css; chỉ chứa phần riêng của trang này)
-   ===================================================== */
-
 html { scroll-behavior: smooth; }
 .hs-box[id] { scroll-margin-top: 90px; }
 
