@@ -114,10 +114,17 @@ if (isset($_SESSION['username']) || isset($_SESSION['user_id'])) {
                     </div>
                     <span class="arrow">▼</span>
                     <div class="dropdown-menu">
-                        <a href="../Trang_nguoi_dung/hosocanhan.php">Hồ sơ cá nhân</a>
-                        <a href="../Trang_nguoi_dung/cv.php">CV của tôi</a>
-                        <a href="../Trang_nguoi_dung/vieclamdaungtuyen.php">Việc đã ứng tuyển</a>
-                        <a href="../sign_in/log_out.php" class="logout-btn">Đăng xuất</a>
+                        <?php if (($_SESSION['user_type'] ?? '') === 'employer'): ?>
+                            <a href="../Trang_nha_tuyen_dung/index.php">Bảng điều khiển</a>
+                            <a href="../Trang_nha_tuyen_dung/index.php?tab=ung-vien">Hồ sơ ứng viên</a>
+                            <a href="../Trang_nha_tuyen_dung/index.php?tab=cong-ty">Hồ sơ công ty</a>
+                            <a href="../Trang_nha_tuyen_dung/logout.php" class="logout-btn">Đăng xuất</a>
+                        <?php else: ?>
+                            <a href="../Trang_nguoi_dung/hosocanhan.php">Hồ sơ cá nhân</a>
+                            <a href="../Trang_nguoi_dung/cv.php">CV của tôi</a>
+                            <a href="../Trang_nguoi_dung/vieclamdaungtuyen.php">Việc đã ứng tuyển</a>
+                            <a href="../sign_in/log_out.php" class="logout-btn">Đăng xuất</a>
+                        <?php endif ?>
                     </div>
                 </div>
             </div>
